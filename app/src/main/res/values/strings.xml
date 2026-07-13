@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">Fiyatgör</string>
+    <string name="settings_title">Ayarlar</string>
+    <string name="settings_ip_label">Sunucu IP</string>
+    <string name="settings_port_label">Port</string>
+    <string name="settings_license_label">Lisans Anahtarı</string>
+    <string name="settings_save">Kaydet</string>
+    <string name="settings_test_connection">Bağlantıyı Test Et</string>
+    <string name="settings_test_success">Bağlantı OK</string>
+    <string name="settings_test_failure">Bağlantı başarısız</string>
+    <string name="home_scan_hint">Fiyatını görmek için ürünü okutun</string>
+    <string name="home_scan_caption">Ürün Bilgisi için barkod okutunuz</string>
+    <string name="home_not_found">Ürün bulunamadı</string>
+    <string name="home_offline_banner">Bağlantı yok, IP/port ayarlarını kontrol edin</string>
+    <string name="license_expiry_warning">Lisansınız bitiyor, son %1$d gün</string>
+    <string name="license_expiry_today">Lisansınız bugün bitiyor</string>
+    <string name="license_expiry_one_day">Lisansınız bitiyor, son 1 gün</string>
+    <string name="license_refresh">Lisansı Yenile</string>
+    <string name="license_settings">Ayarlar</string>
+    <string name="license_no_key">Lisans anahtarı girilmemiş. Ayarlardan lisans anahtarınızı girin.</string>
+    <string name="license_network_error">İnternet bağlantısı yok ve lisans doğrulaması süresi doldu.</string>
+    <string name="license_reason_not_found">Geçersiz lisans anahtarı</string>
+    <string name="license_reason_expired">Lisans süresi doldu, bayinizle iletişime geçin</string>
+    <string name="license_reason_not_started">Lisans henüz başlamadı</string>
+    <string name="license_reason_inactive">Lisans pasif durumda</string>
+    <string name="license_reason_used_by_another_device">Bu lisans başka bir cihazda kullanılıyor, bayinizle iletişime geçin</string>
+    <string name="settings_device_id_label">Cihaz ID</string>
+    <string name="settings_device_id_copied">Kopyalandı</string>
+    <string name="settings_password_title">Ayarlar Şifresi</string>
+    <string name="settings_password_label">Şifre</string>
+    <string name="settings_password_wrong">Yanlış şifre</string>
+    <string name="settings_password_confirm">Giriş</string>
+    <string name="settings_password_cancel">İptal</string>
+</resources>
