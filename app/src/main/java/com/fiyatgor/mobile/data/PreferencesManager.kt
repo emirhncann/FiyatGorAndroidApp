@@ -42,8 +42,16 @@ class PreferencesManager(context: Context) {
 
     fun baseUrl(): String = "http://$serverIp:$serverPort/"
 
+    var appMode: AppMode
+        get() = AppMode.fromKey(prefs.getString(KEY_MODE, null))
+        set(value) = prefs.edit().putString(KEY_MODE, value.key).apply()
+
     fun priceQueryParams(barcode: String): Map<String, String> =
-        PriceQueryBuilder.build(barcode, extraParams)
+        PriceQueryBuilder.build(barcode, extraParams, appMode)
+
+    /** Sprint 2.7 ekstra parametreleri — barkodsuz endpoint'ler (media manifest vb.) için. */
+    fun extraQueryParams(): Map<String, String> =
+        PriceQueryBuilder.buildExtraOnly(extraParams)
 
     companion object {
         private const val PREFS_NAME = "fiyatgor_prefs"
@@ -53,6 +61,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_EXTRA_PARAMS = "extra_params"
         private const val KEY_CACHED_LOGO = "cached_logo_path"
         private const val KEY_KIOSK = "kiosk_enabled"
+        private const val KEY_MODE = "app_mode"
 
         const val DEFAULT_IP = "192.168.2.100"
         const val DEFAULT_PORT = "5080"

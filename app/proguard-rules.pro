@@ -17,3 +17,7 @@
 -keep class * extends androidx.work.Worker
 -keep class * extends androidx.work.CoroutineWorker
 -keep class com.fiyatgor.mobile.work.** { *; }
+
+# Media3 / ExoPlayer
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**

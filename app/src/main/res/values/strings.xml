@@ -11,6 +11,8 @@
     <string name="home_scan_hint">Fiyatını görmek için ürünü okutun</string>
     <string name="home_scan_caption">Ürün Bilgisi için barkod okutunuz</string>
     <string name="home_not_found">Ürün bulunamadı</string>
+    <string name="home_scan_caption_point">Puan bilgisi için kartınızı okutunuz</string>
+    <string name="home_not_found_point">Kayıt bulunamadı</string>
     <string name="home_offline_banner">Bağlantı yok, IP/port ayarlarını kontrol edin</string>
     <string name="license_expiry_warning">Lisansınız bitiyor, son %1$d gün</string>
     <string name="license_expiry_today">Lisansınız bugün bitiyor</string>

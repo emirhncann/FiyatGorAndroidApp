@@ -22,25 +22,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,44 +44,42 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.style.BaselineShift
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import coil.compose.AsyncImage
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import coil.request.ImageRequest
 import com.fiyatgor.mobile.R
 import com.fiyatgor.mobile.data.ApiClient
+import com.fiyatgor.mobile.data.AppMode
 import com.fiyatgor.mobile.data.ImageLoaderProvider
 import com.fiyatgor.mobile.data.LicenseExpiryHelper
 import com.fiyatgor.mobile.data.LicensePreferences
+import com.fiyatgor.mobile.data.MediaSyncManager
 import com.fiyatgor.mobile.data.NetworkResult
 import com.fiyatgor.mobile.data.PreferencesManager
-import com.fiyatgor.mobile.data.models.ExtraField
 import com.fiyatgor.mobile.data.models.PriceResponse
 import com.fiyatgor.mobile.data.safeApiCall
 import com.fiyatgor.mobile.ui.components.ConnectionStatus
 import com.fiyatgor.mobile.ui.components.ConnectionStatusDot
+import com.fiyatgor.mobile.ui.components.MediaSlideshow
 import com.fiyatgor.mobile.util.VibratorHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.NumberFormat
-import java.util.Locale
 
 private sealed class HomeState {
     data object Idle : HomeState()
@@ -110,12 +103,28 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { PreferencesManager(context) }
     val licensePrefs = remember { LicensePreferences(context) }
+    val mediaSync = remember { MediaSyncManager.get(context) }
+    val mediaItems by mediaSync.playlist.collectAsState()
     val scope = rememberCoroutineScope()
     val vibrator = remember { VibratorHelper(context) }
     var expiryWarningMessage by remember { mutableStateOf<String?>(null) }
+    var appMode by remember { mutableStateOf(prefs.appMode) }
 
     LaunchedEffect(Unit) {
         expiryWarningMessage = LicenseExpiryHelper.warningMessage(licensePrefs.expiresAt)
+    }
+
+    // Ayarlar'dan dönüşte / resume'da medya sync (NavHost Home'u dispose etmez).
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                appMode = prefs.appMode
+                scope.launch { mediaSync.sync() }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Geri tuşu/gesture'ını yut — kiosk modunda ana ekrana çıkışı engeller.
@@ -217,26 +226,73 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val slideshowPaused = homeState !is HomeState.Idle
+    val hasMedia = mediaItems.isNotEmpty()
+    val overlayScrim = Color.Black.copy(alpha = 0.45f)
 
-        // Üst header şeridi: sol tarafta bağlantı durumu (3 kez dokununca ayarlara gider),
-        // sağ tarafta statik Fiyatgör logosu (API'den asla çekilmez).
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (hasMedia) Color.White else MaterialTheme.colorScheme.background),
+    ) {
+        // --- 1) Medya / logo (en alt; zIndex 0) ---
+        if (hasMedia) {
+            MediaSlideshow(
+                items = mediaItems,
+                paused = slideshowPaused,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(0f)
+                    .graphicsLayer { alpha = if (slideshowPaused) 0f else 1f },
+            )
+        } else if (homeState is HomeState.Idle) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(0f)
+                    .padding(bottom = 36.dp),
+            ) {
+                CustomerLogoOrHint(
+                    modifier = Modifier
+                        .fillMaxWidth(0.85f)
+                        .fillMaxHeight(0.65f),
+                )
+            }
+        }
+
+        // --- 2) Boş alan tıklaması (chrome'un altında) ---
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(1f)
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                ) {
+                    if (homeState is HomeState.Result) {
+                        homeState = HomeState.Idle
+                    }
+                    scannerEditText?.requestFocus()
+                },
+        )
+
+        // --- 3) Chrome overlay'ler (zIndex yüksek → PlayerView dokunmayı çalsa bile üstte) ---
         Row(
             modifier = Modifier
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .fillMaxHeight(0.09f)
-                .shadow(elevation = 6.dp, shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
-                .background(
-                    HeaderColor,
-                    shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
-                )
-                .padding(horizontal = 20.dp),
+                .zIndex(2f)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .background(overlayScrim, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
                     .clickable {
+                        // Yedek: durum noktasına 3 kez dokununca da ayarlar
                         val now = System.currentTimeMillis()
                         tapCount = if (now - lastTapTime <= TRIPLE_TAP_WINDOW_MS) tapCount + 1 else 1
                         lastTapTime = now
@@ -249,18 +305,28 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
             ) {
                 ConnectionStatusDot(status = connectionStatus)
             }
-            Box(modifier = Modifier.weight(1f))
-            Image(
-                painter = painterResource(R.drawable.logo),
-                contentDescription = null,
-                modifier = Modifier.height(72.dp),
-            )
+            Spacer(modifier = Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .background(overlayScrim, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.logo),
+                    contentDescription = null,
+                    modifier = Modifier.height(48.dp),
+                )
+            }
         }
 
         expiryWarningMessage?.let { warning ->
             Surface(
                 color = Color(0xFFFFF3E0),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .zIndex(2f)
+                    .padding(top = 68.dp),
             ) {
                 Text(
                     text = warning,
@@ -274,132 +340,95 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
             }
         }
 
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+        if (connectionStatus == ConnectionStatus.RED) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(2f)
+                    .padding(top = if (expiryWarningMessage != null) 112.dp else 68.dp)
+                    .clickable(onClick = onNavigateToSettings),
+            ) {
+                Text(
+                    text = stringResource(R.string.home_offline_banner),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        }
 
-            // Merkez içerik: müşteri logosu / ipucu, ya da tarama sonucu. İkisi de ekranın
-            // aynı yüzdesel "sahne" alanında ortalanır, böylece duruma göre yerleşim kaymaz.
-            Box(
+        // Sonuç ekranının zemini: üst/alt barların altında kalır, dokunmayı yutmaz.
+        if (homeState !is HomeState.Idle) {
+            ResultBackground(modifier = Modifier.zIndex(1.5f))
+        }
+
+        if (homeState !is HomeState.Idle) {
+            Crossfade(
+                targetState = homeState,
+                animationSpec = tween(220),
+                label = "home_overlay",
                 modifier = Modifier
                     .fillMaxSize()
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                    ) {
-                        // Ekranın herhangi bir yerine dokununca barkod input'u focus alır;
-                        // sonuç gösteriliyorsa aynı zamanda beklemeden ana ekrana döner.
-                        if (homeState is HomeState.Result) {
-                            homeState = HomeState.Idle
-                        }
-                        scannerEditText?.requestFocus()
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Crossfade(
-                    targetState = homeState,
-                    animationSpec = tween(80),
-                    label = "home_content",
-                ) { state ->
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        when (state) {
-                            is HomeState.Idle -> {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.fillMaxSize(),
-                                ) {
-                                    CustomerLogoOrHint()
-                                    Spacer(modifier = Modifier.fillMaxHeight(0.04f))
-                                    Text(
-                                        text = stringResource(R.string.home_scan_caption),
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            is HomeState.Loading -> LoadingView()
-                            is HomeState.Result -> ScanResultView(state.response)
-                            is HomeState.Error -> ErrorView(state.message)
-                        }
-                    }
-                }
-            }
-
-            // Sprint 4: bağlantı koptuğunda üstte kalıcı uyarı banner'ı.
-            if (connectionStatus == ConnectionStatus.RED) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
+                    .zIndex(3f),
+            ) { state ->
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 4.dp)
-                        .clickable(onClick = onNavigateToSettings),
+                        .fillMaxSize()
+                        .padding(top = 80.dp, bottom = 36.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = stringResource(R.string.home_offline_banner),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                    )
+                    when (state) {
+                        is HomeState.Idle -> Unit
+                        is HomeState.Loading -> LoadingView()
+                        is HomeState.Result -> ScanResultView(state.response, appMode, RESULT_AUTO_DISMISS_MS)
+                        is HomeState.Error -> ErrorView(state.message)
+                    }
                 }
             }
+        }
 
-            // Sprint 3: HID/cihaz-üstü barkod okuyucu için görünmez native EditText. Cihaz
-            // tarayıcı servisleri (ör. iData) taranan metni InputConnection üzerinden klasik
-            // View'lara enjekte ediyor - Compose'un BasicTextField'ı bunu güvenilir almadığı
-            // için AndroidView interop ile gerçek bir EditText kullanıyoruz.
-            AndroidView(
-                modifier = Modifier.size(1.dp),
-                factory = { ctx ->
-                    EditText(ctx).apply {
-                        background = null
-                        isCursorVisible = false
-                        setSingleLine(true)
-                        showSoftInputOnFocus = false
-                        imeOptions = EditorInfo.IME_ACTION_DONE
-                        setTextColor(android.graphics.Color.TRANSPARENT)
-                        setOnEditorActionListener { _, actionId, _ ->
-                            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                                submitBarcode(text.toString())
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                        addTextChangedListener(object : TextWatcher {
-                            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-                            override fun afterTextChanged(s: Editable?) {
-                                val rawValue = s?.toString().orEmpty()
-                                if (rawValue.contains('\n') || rawValue.contains('\r') || rawValue.contains('\t')) {
-                                    submitBarcode(
-                                        rawValue
-                                            .replace("\n", "")
-                                            .replace("\r", "")
-                                            .replace("\t", ""),
-                                    )
-                                    return
-                                }
-                                val newValue = rawValue
-                                if (barcodeInput.isEmpty() && newValue.isNotEmpty()) {
-                                    inputStartTime = System.currentTimeMillis()
-                                }
-                                barcodeInput = newValue
-                            }
-                        })
-                    }
-                },
-                update = { view -> scannerEditText = view },
+        if (homeState is HomeState.Idle) {
+            Text(
+                text = stringResource(
+                    if (appMode == AppMode.PUAN) R.string.home_scan_caption_point else R.string.home_scan_caption,
+                ),
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(2f)
+                    .padding(bottom = 44.dp)
+                    .background(overlayScrim, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
             )
         }
 
-        // Sabit footer şeridi — barkod/sonuç akışından bağımsız, her zaman altta görünür.
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        // Sol alt: tek dokunuşla ayarlar (şifre diyaloğu açılır)
+        IconButton(
+            onClick = onNavigateToSettings,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .zIndex(4f)
+                .padding(start = 12.dp, bottom = 36.dp)
+                .background(overlayScrim, CircleShape)
+                .size(48.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Settings,
+                contentDescription = "Ayarlar",
+                tint = Color.White,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+
         Box(
             modifier = Modifier
+                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(HeaderColor)
+                .zIndex(2f)
+                .background(HeaderColor.copy(alpha = if (hasMedia) 0.90f else 1f))
                 .padding(vertical = 4.dp, horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -411,11 +440,58 @@ fun HomeScreen(onNavigateToSettings: () -> Unit) {
                 color = Color.White,
             )
         }
+
+        AndroidView(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .zIndex(5f)
+                .size(1.dp),
+            factory = { ctx ->
+                EditText(ctx).apply {
+                    background = null
+                    isCursorVisible = false
+                    setSingleLine(true)
+                    showSoftInputOnFocus = false
+                    imeOptions = EditorInfo.IME_ACTION_DONE
+                    setTextColor(android.graphics.Color.TRANSPARENT)
+                    setOnEditorActionListener { _, actionId, _ ->
+                        if (actionId == EditorInfo.IME_ACTION_DONE) {
+                            submitBarcode(text.toString())
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    addTextChangedListener(object : TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                        override fun afterTextChanged(s: Editable?) {
+                            val rawValue = s?.toString().orEmpty()
+                            if (rawValue.contains('\n') || rawValue.contains('\r') || rawValue.contains('\t')) {
+                                submitBarcode(
+                                    rawValue
+                                        .replace("\n", "")
+                                        .replace("\r", "")
+                                        .replace("\t", ""),
+                                )
+                                return
+                            }
+                            val newValue = rawValue
+                            if (barcodeInput.isEmpty() && newValue.isNotEmpty()) {
+                                inputStartTime = System.currentTimeMillis()
+                            }
+                            barcodeInput = newValue
+                        }
+                    })
+                }
+            },
+            update = { view -> scannerEditText = view },
+        )
     }
 }
 
 @Composable
-private fun CustomerLogoOrHint() {
+private fun CustomerLogoOrHint(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val imageLoader = remember { ImageLoaderProvider.get(context) }
     val logoUrl = remember { ApiClient.logoUrl(context) }
@@ -425,10 +501,7 @@ private fun CustomerLogoOrHint() {
         imageLoader = imageLoader,
         contentDescription = null,
         contentScale = ContentScale.Fit,
-        modifier = Modifier
-            .fillMaxWidth(0.85f)
-            .fillMaxHeight(0.7f)
-            .wrapContentSize(),
+        modifier = modifier.wrapContentSize(),
     ) {
         val painterState = painter.state
         when (painterState) {
@@ -439,278 +512,6 @@ private fun CustomerLogoOrHint() {
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-@Composable
-private fun LoadingView() {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        CircularProgressIndicator()
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "Sorgulanıyor...",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun ErrorView(message: String) {
-    Card(
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
-        modifier = Modifier.fillMaxWidth(0.75f).wrapContentHeight(),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Cancel,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.size(36.dp),
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-    }
-}
-
-private val ImageBoxShape = RoundedCornerShape(16.dp)
-
-private fun currencySymbolFor(unit: String?): String = when (unit?.trim()?.uppercase()) {
-    "TL", "TRY" -> "₺"
-    "USD", "$"  -> "$"
-    "EUR", "€"  -> "€"
-    "GBP", "£"  -> "£"
-    else        -> ""
-}
-
-private val numberFormat = NumberFormat.getNumberInstance(Locale("tr", "TR")).apply {
-    minimumFractionDigits = 2
-    maximumFractionDigits = 2
-}
-
-@Composable
-private fun ProductImageBox(productImage: String?) {
-    val imageBytes = remember(productImage) {
-        if (productImage.isNullOrBlank()) return@remember null
-        try {
-            val base64Part = productImage.substringAfter(",", missingDelimiterValue = "")
-            if (base64Part.isEmpty()) null
-            else android.util.Base64.decode(base64Part, android.util.Base64.DEFAULT)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    if (imageBytes == null) return
-
-    Box(
-        modifier = Modifier
-            .size(240.dp)
-            .clip(ImageBoxShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(imageBytes)
-                .crossfade(true)
-                .build(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
-@Composable
-private fun ExtraFieldsList(extras: List<ExtraField>?) {
-    if (extras.isNullOrEmpty()) return
-    Column(modifier = Modifier.fillMaxWidth()) {
-        extras.forEachIndexed { index, field ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = field.label,
-                    fontSize = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = field.value,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-            if (index < extras.lastIndex) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScanResultView(response: PriceResponse) {
-    Card(
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
-        modifier = Modifier
-            .fillMaxWidth(0.9f)
-            .wrapContentHeight(),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 28.dp, vertical = 24.dp),
-        ) {
-            if (response.found) {
-                // Üst satır: ürün görseli + ürün bilgileri
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!response.productImage.isNullOrBlank()) {
-                        ProductImageBox(productImage = response.productImage)
-                        Spacer(modifier = Modifier.width(20.dp))
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.CheckCircle,
-                                contentDescription = null,
-                                tint = Color(0xFF2E7D32),
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Bulundu",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color(0xFF2E7D32),
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = response.productName.orEmpty(),
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                val symbol = currencySymbolFor(response.unit)
-                val priceColor = MaterialTheme.colorScheme.primary
-                val priceText = response.price?.let { value ->
-                    val number = numberFormat.format(value)
-                    val parts = number.split(",")
-                    val intPart = parts.getOrElse(0) { number }
-                    val decPart = parts.getOrElse(1) { "00" }
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(
-                            fontSize = 96.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = priceColor,
-                        )) {
-                            append(intPart)
-                        }
-                        withStyle(SpanStyle(
-                            fontSize = 40.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = priceColor,
-                            baselineShift = BaselineShift(0f),
-                        )) {
-                            append(",$decPart")
-                            if (symbol.isNotEmpty()) append(" $symbol")
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (priceText != null) {
-                        Text(
-                            text = priceText,
-                            lineHeight = 104.sp,
-                            textAlign = TextAlign.Center,
-                        )
-                    } else {
-                        Text(
-                            text = "-",
-                            fontSize = 96.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-
-                if (symbol.isEmpty()) {
-                    response.unit?.let {
-                        Text(
-                            text = it,
-                            fontSize = 20.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-
-                if (!response.extra.isNullOrEmpty()) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                    ExtraFieldsList(response.extra)
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Cancel,
-                        contentDescription = null,
-                        tint = Color(0xFFC62828),
-                        modifier = Modifier.size(36.dp),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = stringResource(R.string.home_not_found),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = Color(0xFFC62828),
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
         }
     }
 }

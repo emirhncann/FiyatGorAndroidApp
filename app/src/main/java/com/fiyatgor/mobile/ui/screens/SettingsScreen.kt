@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,8 +54,10 @@ import coil.request.ErrorResult
 import coil.request.ImageRequest
 import com.fiyatgor.mobile.BuildConfig
 import com.fiyatgor.mobile.data.ApiClient
+import com.fiyatgor.mobile.data.AppMode
 import com.fiyatgor.mobile.data.ImageLoaderProvider
 import com.fiyatgor.mobile.data.LicensePreferences
+import com.fiyatgor.mobile.data.MediaSyncManager
 import com.fiyatgor.mobile.data.NetworkResult
 import com.fiyatgor.mobile.data.PreferencesManager
 import com.fiyatgor.mobile.data.models.ParamEntry
@@ -95,6 +98,7 @@ fun SettingsScreen(
     var port by remember { mutableStateOf(prefs.serverPort) }
     var licenseKey by remember { mutableStateOf(licensePrefs.licenseKey) }
     var extraParams by remember { mutableStateOf(prefs.extraParams) }
+    var appMode by remember { mutableStateOf(prefs.appMode) }
     var saveMessage by remember { mutableStateOf<String?>(null) }
     var copiedMessage by remember { mutableStateOf<String?>(null) }
     var kioskEnabled by remember { mutableStateOf(prefs.kioskEnabled) }
@@ -125,8 +129,11 @@ fun SettingsScreen(
         prefs.serverIp = ip
         prefs.serverPort = port
         prefs.extraParams = paramsToSave
+        prefs.appMode = appMode
         licensePrefs.licenseKey = licenseKey
         extraParams = paramsToSave
+        // IP/port veya ekstra parametre değişince medya grubu da değişebilir.
+        scope.launch { MediaSyncManager.get(context).sync() }
         return true
     }
 
@@ -162,6 +169,27 @@ fun SettingsScreen(
                 .padding(24.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
+            Text("Çalışma Modu", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(
+                    selected = appMode == AppMode.FIYAT,
+                    onClick = { appMode = AppMode.FIYAT },
+                    label = { Text("Fiyat Modu") },
+                )
+                Spacer(Modifier.width(12.dp))
+                FilterChip(
+                    selected = appMode == AppMode.PUAN,
+                    onClick = { appMode = AppMode.PUAN },
+                    label = { Text("Puan Modu") },
+                )
+            }
+            Text(
+                text = "Kaydet'e basınca geçerli olur.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
             OutlinedTextField(
                 value = ip,
                 onValueChange = { ip = it },
